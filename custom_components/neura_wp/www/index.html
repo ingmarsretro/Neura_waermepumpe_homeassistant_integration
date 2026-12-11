@@ -289,7 +289,7 @@
         </button>
         <h1 id="view-title">Neura Wärmepumpe</h1>
         <form class="connect" id="connect">
-          <label>Adresse<input name="host" value="192.168.1.100" required></label>
+          <label>Adresse<input name="host" value="192.168.99.201" required></label>
           <label>Port<input name="port" value="80" inputmode="numeric" style="width:72px"></label>
           <label>Benutzer<input name="username" autocomplete="username"></label>
           <label>Passwort<input name="password" type="password" autocomplete="current-password"></label>
@@ -441,17 +441,46 @@
 
     function show(text) { message.textContent = text || ""; }
 
+    function tokenFromHass(hass) {
+      if (!hass) return null;
+      return (
+        hass.auth?.data?.access_token
+        || hass.auth?.accessToken
+        || hass.connection?.options?.auth?.data?.access_token
+        || null
+      );
+    }
+
     function haAccessToken() {
+      const roots = [window];
+      try {
+        if (window.parent && window.parent !== window) roots.push(window.parent);
+      } catch (e) {}
+      try {
+        if (window.top && window.top !== window) roots.push(window.top);
+      } catch (e) {}
+      for (const root of roots) {
+        try {
+          const doc = root.document;
+          const hosts = [
+            doc.querySelector("home-assistant"),
+            doc.querySelector("hc-main"),
+            doc.querySelector("home-assistant-main"),
+          ];
+          for (const host of hosts) {
+            const token = tokenFromHass(host?.hass);
+            if (token) return token;
+          }
+        } catch (e) {}
+      }
       const keys = ["hassTokens", "hass_tokens"];
       const stores = [];
       try { stores.push(window.localStorage); } catch (e) {}
       try { stores.push(window.sessionStorage); } catch (e) {}
-      try {
-        if (window.parent && window.parent !== window) {
-          stores.push(window.parent.localStorage);
-          stores.push(window.parent.sessionStorage);
-        }
-      } catch (e) {}
+      for (const root of roots) {
+        try { stores.push(root.localStorage); } catch (e) {}
+        try { stores.push(root.sessionStorage); } catch (e) {}
+      }
       for (const store of stores) {
         if (!store) continue;
         for (const key of keys) {
@@ -468,12 +497,59 @@
       return null;
     }
 
+    function parentHass() {
+      const roots = [window];
+      try {
+        if (window.parent && window.parent !== window) roots.push(window.parent);
+      } catch (e) {}
+      try {
+        if (window.top && window.top !== window) roots.push(window.top);
+      } catch (e) {}
+      for (const root of roots) {
+        try {
+          const doc = root.document;
+          for (const sel of ["home-assistant", "hc-main", "home-assistant-main"]) {
+            const hass = doc.querySelector(sel)?.hass;
+            if (hass) return hass;
+          }
+        } catch (e) {}
+      }
+      return null;
+    }
+
+    function formatApiError(err) {
+      if (!err) return "Anfrage fehlgeschlagen";
+      if (typeof err === "string") return err;
+      const parts = [err.message, err.body?.message, err.body?.error, err.error, err.body];
+      for (const part of parts) {
+        if (typeof part === "string" && part.trim()) return part;
+      }
+      try { return JSON.stringify(err); } catch (e) { return "Anfrage fehlgeschlagen"; }
+    }
+
     async function api(path, body) {
+      // Callers pass "/api/status"; under HA the real route is "/api/neura_wp/status".
       const suffix = path.startsWith("/api/") ? path.slice(4) : path;
+      const base = (API_BASE || "/api").replace(/\/$/, "");
+      const callPath = `${base}${suffix.startsWith("/") ? suffix : `/${suffix}`}`.replace(/^\/api\//, "");
+      const hass = HA ? parentHass() : null;
+      if (hass && typeof hass.callApi === "function") {
+        try {
+          if (body) return await hass.callApi("POST", callPath, body);
+          return await hass.callApi("GET", callPath);
+        } catch (err) {
+          throw new Error(formatApiError(err));
+        }
+      }
       const headers = {};
       if (body) headers["Content-Type"] = "application/json";
-      const token = haAccessToken();
+      const token = haAccessToken() || tokenFromHass(hass);
       if (token) headers.Authorization = `Bearer ${token}`;
+      else if (HA) {
+        throw new Error(
+          "Keine Home-Assistant-Anmeldung im Panel. Companion-App neu starten oder die Seite im Browser öffnen."
+        );
+      }
       const response = await fetch(`${API_BASE}${suffix}`, {
         method: body ? "POST" : "GET",
         credentials: "same-origin",
@@ -483,6 +559,12 @@
       const text = await response.text();
       let data = {};
       try { data = text ? JSON.parse(text) : {}; } catch (e) { data = { error: text }; }
+      if (response.status === 401) {
+        throw new Error(
+          "401 Unauthorized: Home Assistant hat die Anfrage abgelehnt. "
+          + "In der Companion-App oft fehlendes Token — App neu starten oder Panel im Browser prüfen."
+        );
+      }
       if (!response.ok) throw new Error(data.error || text || "Anfrage fehlgeschlagen");
       return data;
     }
@@ -668,8 +750,10 @@
           const on = boolOn(field.value);
           control = switchHtml(on, `data-action="toggle" data-key="${escapeHtml(field.key)}" data-on="${on ? "1" : "0"}" ${disabled ? "disabled" : ""}`);
         } else {
+          const ophours = String(field.key || "").includes("ophours");
+          const step = ophours ? 'step="0.1"' : (field.kind === "number" ? 'step="any"' : "");
           control = `<div class="row">
-            <input data-key="${escapeHtml(field.key)}" data-kind="${escapeHtml(field.kind)}" ${field.kind === "number" ? 'type="number" step="any"' : 'type="text"'} value="${escapeHtml(field.value ?? "")}" ${disabled ? "disabled" : ""}>
+            <input data-key="${escapeHtml(field.key)}" data-kind="${escapeHtml(field.kind)}" ${field.kind === "number" ? `type="number" ${step}` : 'type="text"'} value="${escapeHtml(field.value ?? "")}" ${disabled ? "disabled" : ""}>
             <button type="button" class="secondary" data-action="save" data-key="${escapeHtml(field.key)}" ${disabled ? "disabled" : ""}>Setzen</button>
           </div>`;
         }
