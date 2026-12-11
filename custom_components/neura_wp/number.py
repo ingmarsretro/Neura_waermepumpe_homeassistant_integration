@@ -1,14 +1,15 @@
-"""Heat-curve numbers and Handbetrieb setpoints the original panel also edits."""
+"""Heat-curve numbers, Handbetrieb and Betriebsstunden setpoints."""
 
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode
-from homeassistant.const import PERCENTAGE, UnitOfTemperature
+from homeassistant.const import PERCENTAGE, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .client import NeuraError, _number
-from .const import MANUAL_NUMBERS, NUMBER_SETTINGS
+from .const import HOUR_NUMBERS, MANUAL_NUMBERS, NUMBER_SETTINGS
 from .entity import NeuraEntity
 
 
@@ -21,6 +22,10 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
     entities.extend(
         NeuraManualNumber(coordinator, key, name, minimum, maximum, step, suffix)
         for key, name, minimum, maximum, step, suffix in MANUAL_NUMBERS
+    )
+    entities.extend(
+        NeuraHourNumber(coordinator, key, name, minimum, maximum, step, suffix)
+        for key, name, minimum, maximum, step, suffix in HOUR_NUMBERS
     )
     async_add_entities(entities)
 
@@ -60,3 +65,30 @@ class NeuraManualNumber(NeuraSetting):
     @property
     def available(self) -> bool:
         return super().available and self._key in self._config()
+
+
+class NeuraHourNumber(NeuraSetting):
+    _attr_native_unit_of_measurement = UnitOfTime.HOURS
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:timer-outline"
+
+    @property
+    def native_value(self):
+        hours = ((self.coordinator.data or {}).get("ophours") or {}).get(self._key)
+        if hours is not None:
+            return hours
+        minutes = _number(self._config().get(self._key))
+        return None if minutes is None else round(minutes / 60.0, 2)
+
+    @property
+    def available(self) -> bool:
+        return super().available and (
+            self._key in ((self.coordinator.data or {}).get("ophours") or {})
+            or self._key in self._config()
+        )
+
+    async def async_set_native_value(self, value: float) -> None:
+        try:
+            await self.coordinator.async_set_ophours(self._key, float(value))
+        except NeuraError:
+            raise

@@ -65,7 +65,7 @@ class NeuraAnalogSensor(NeuraEntity, SensorEntity):
 class NeuraHourSensor(NeuraEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.DURATION
     _attr_native_unit_of_measurement = UnitOfTime.HOURS
-    _attr_state_class = SensorStateClass.TOTAL_INCREASING
+    _attr_state_class = SensorStateClass.TOTAL
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator, key: str, name: str, suffix: str):
@@ -75,7 +75,11 @@ class NeuraHourSensor(NeuraEntity, SensorEntity):
 
     @property
     def native_value(self):
-        return _number(self._config().get(self._key))
+        hours = ((self.coordinator.data or {}).get("ophours") or {}).get(self._key)
+        if hours is not None:
+            return hours
+        minutes = _number(self._config().get(self._key))
+        return None if minutes is None else round(minutes / 60.0, 2)
 
     @property
     def available(self) -> bool:

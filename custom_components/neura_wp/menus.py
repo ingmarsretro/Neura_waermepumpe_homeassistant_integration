@@ -6,14 +6,11 @@ from typing import Any
 READONLY_PREFIXES = (
     "neura.runtime.",
     "neura.logic.",
-    "neura.ophours.",
 )
 READONLY_KEYS = {
     "neura.heatrequest.targetvalue",
     "neura.heatrequest",
     "neura.mixer.current_calculated",
-    "neura.mixer.ophours",
-    "neura.solar.ophours",
     "neura.solar.request",
     "neura.solar.temperature_collector",
     "neura.solar.temperature_flow",
@@ -490,10 +487,13 @@ HELPS = {
     "neura.cascade.slave_id": "Adresse dieser Maschine in der Kaskade.",
     "neura.heatpump.model": "Gespeichertes Wärmepumpenmodell.",
     "neura.heatpump.pcs_exists": "Leistungsregelung / Inverter ist vorhanden.",
-    "neura.ophours.hp1": "Betriebsstunden der Wärmepumpe. Nur Anzeige.",
-    "neura.ophours.hp2": "Betriebsstunden Wärmepumpe 2. Nur Anzeige.",
-    "neura.ophours.cylinder": "Betriebsstunden der Boilerladung. Nur Anzeige.",
-    "neura.ophours.full": "Stunden im Vollbetrieb. Nur Anzeige.",
+    "neura.ophours.hp1": "Betriebsstunden der Wärmepumpe in Stunden. Manuell setzbar; bleibt nach Reset erhalten.",
+    "neura.ophours.hp2": "Betriebsstunden Wärmepumpe 2 in Stunden. Manuell setzbar; bleibt nach Reset erhalten.",
+    "neura.ophours.cylinder": "Betriebsstunden der Boilerladung in Stunden. Manuell setzbar; bleibt nach Reset erhalten.",
+    "neura.ophours.full": "Stunden im Vollbetrieb. Manuell setzbar; bleibt nach Reset erhalten.",
+    "neura.ophours.cp": "Betriebsstunden Umwälzpumpe in Stunden. Manuell setzbar; bleibt nach Reset erhalten.",
+    "neura.mixer.ophours": "Betriebsstunden Mischer in Stunden. Manuell setzbar; bleibt nach Reset erhalten.",
+    "neura.solar.ophours": "Betriebsstunden Solar in Stunden. Manuell setzbar; bleibt nach Reset erhalten.",
     "neura.runtime.room_man_temp_flag": "Temporärer Handbetrieb am Raumterminal, wie im Original unter Handbetriebe.",
     "neura.runtime.room_man_perm_flag": "Permanenter Handbetrieb am Raumterminal, bis er wieder ausgeschaltet wird.",
     "neura.mixer.temp_flag": "Temporärer Handbetrieb dieses Mischerkreises.",
@@ -563,6 +563,8 @@ def field_kind(value: Any) -> str:
 
 
 def is_writable(key: str) -> bool:
+    if "ophours" in key.lower():
+        return True
     if key in WRITABLE_RUNTIME_KEYS:
         return True
     if key in READONLY_KEYS:
@@ -590,7 +592,7 @@ def _field(key: str, value: Any) -> dict[str, Any]:
     }
 
 
-def build_menus(config: dict) -> list[dict[str, Any]]:
+def build_menus(config: dict, ophours_hours: dict[str, float] | None = None) -> list[dict[str, Any]]:
     """Group live configuration into the original WebDialog setup pages."""
     used: set[str] = set()
     menus = []
@@ -598,7 +600,10 @@ def build_menus(config: dict) -> list[dict[str, Any]]:
         fields = []
         for key in sorted(config):
             if any(_matches(key, selector) for selector in selectors):
-                fields.append(_field(key, config[key]))
+                value = config[key]
+                if ophours_hours and key in ophours_hours:
+                    value = ophours_hours[key]
+                fields.append(_field(key, value))
                 used.add(key)
         if ident in ("heatcurve", "cylinder", "holiday", "manual", "stats") or fields:
             menus.append({"id": ident, "title": title, "fields": fields})
@@ -608,7 +613,10 @@ def build_menus(config: dict) -> list[dict[str, Any]]:
             continue
         if key.startswith(READONLY_PREFIXES):
             continue
-        leftover.append(_field(key, config[key]))
+        value = config[key]
+        if ophours_hours and key in ophours_hours:
+            value = ophours_hours[key]
+        leftover.append(_field(key, value))
     if leftover:
         menus.append({"id": "other", "title": "Weitere Werte", "fields": leftover})
     return menus

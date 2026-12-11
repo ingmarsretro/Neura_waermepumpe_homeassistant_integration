@@ -8,7 +8,7 @@ PANEL_TITLE = "Neura"
 
 CONF_SALT = "salt"
 
-DEFAULT_HOST = "192.168.1.100"
+DEFAULT_HOST = "192.168.99.201"
 DEFAULT_PORT = 80
 SCAN_INTERVAL_SECONDS = 30
 
@@ -42,8 +42,16 @@ INPUT_POINTS = ("high_pressure", "low_pressure", "tmax", "three_phases")
 HOUR_SENSORS = (
     ("neura.ophours.hp2", "Betriebsstunden Wärmepumpe", "hours_hp"),
     ("neura.ophours.cylinder", "Betriebsstunden Warmwasser", "hours_cylinder"),
-    ("neura.ophours.cp", "Betriebsstunden Kompressor", "hours_cp"),
+    ("neura.ophours.cp", "Betriebsstunden Umwälzpumpe", "hours_cp"),
     ("neura.mixer.ophours", "Betriebsstunden Mischer", "hours_mixer"),
+)
+
+# Writable counterparts (hours); Regler speichert Minuten.
+HOUR_NUMBERS = (
+    ("neura.ophours.hp2", "Betriebsstunden Wärmepumpe setzen", 0.0, 200000.0, 0.1, "hours_hp_set"),
+    ("neura.ophours.cylinder", "Betriebsstunden Warmwasser setzen", 0.0, 200000.0, 0.1, "hours_cylinder_set"),
+    ("neura.ophours.cp", "Betriebsstunden Umwälzpumpe setzen", 0.0, 200000.0, 0.1, "hours_cp_set"),
+    ("neura.mixer.ophours", "Betriebsstunden Mischer setzen", 0.0, 200000.0, 0.1, "hours_mixer_set"),
 )
 
 OVERVIEW_SENSORS = (

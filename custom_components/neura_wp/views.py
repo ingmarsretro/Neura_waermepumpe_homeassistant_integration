@@ -8,9 +8,10 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant
 
-from .client import NeuraError
+from .client import NeuraError, _number
 from .const import DOMAIN, PANEL_ICON, PANEL_RESOURCE, PANEL_TITLE, PANEL_URL_PATH
 from .coordinator import NeuraCoordinator
+from .ophours import is_ophours_key
 from .panel import panel_html
 
 _LOGGER = logging.getLogger(__name__)
@@ -179,7 +180,13 @@ class NeuraApiView(HomeAssistantView):
                 key = str(data.get("key") or "")
                 if not key.startswith("neura."):
                     return json_response({"error": "Nur neura.* Werte können gesetzt werden"}, 400)
-                await coordinator.async_call(client.set_value, key, data.get("value"))
+                if is_ophours_key(key):
+                    hours = _number(data.get("value"))
+                    if hours is None:
+                        return json_response({"error": "Betriebsstunden als Zahl angeben"}, 400)
+                    await coordinator.async_set_ophours(key, hours)
+                else:
+                    await coordinator.async_call(client.set_value, key, data.get("value"))
                 return json_response(coordinator.data or {})
             if action == "user":
                 if not client.privileged:

@@ -513,17 +513,28 @@ class NeuraClient:
         data["menus"] = build_menus(data.get("config") or {})
         return data
 
+    def set_integer_value(self, key: str, value: int) -> None:
+        self.rpc(f"{RPC_CONFIG}.setIntegerValue", key, int(value))
+
     def set_value(self, key: str, value: Any) -> None:
         if isinstance(value, bool):
             self.rpc(f"{RPC_CONFIG}.setBooleanValue", key, value)
             return
         number = _number(value)
         if number is not None and not isinstance(value, str):
+            if "ophours" in key.lower():
+                self.set_integer_value(key, int(round(float(number))))
+                return
             try:
                 self.rpc(f"{RPC_CONFIG}.setDoubleValue", key, float(number))
                 return
             except NeuraError:
-                pass
+                if float(number).is_integer():
+                    try:
+                        self.set_integer_value(key, int(number))
+                        return
+                    except NeuraError:
+                        pass
         self.rpc(f"{RPC_CONFIG}.setStringValue", key, str(value))
 
     def set_heating_target(self, temperature: float) -> str:
