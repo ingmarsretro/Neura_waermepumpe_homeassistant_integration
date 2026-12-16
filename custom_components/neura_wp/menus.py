@@ -16,7 +16,16 @@ READONLY_KEYS = {
     "neura.solar.temperature_flow",
     "neura.solar.temperature_return",
     "bif.system.log_current_count",
+    "neura.ophours.cp_runtime",
+    "neura.ophours.cp_since_off",
+    "neura.ophours.full_since_on",
+    "neura.ophours.runtime_full",
 }
+OPHOURS_COUNTER_PREFIXES = (
+    "neura.ophours.",
+    "neura.mixer.ophours",
+    "neura.solar.ophours",
+)
 WRITABLE_RUNTIME_KEYS = {
     "neura.runtime.pcs_manual",
     "neura.runtime.cp_endurance_run",
@@ -445,16 +454,16 @@ HELPS = {
     "neura.cylinder.use_hp": "Warmwasser über die Heizungswärmepumpe statt nur Heizstab.",
     "neura.cylinder.tmax": "Obere Speichergrenze. Darüber keine Ladung.",
     "neura.cylinder.tempdiff": "Einschaltdifferenz unter dem Boiler-Soll.",
-    "neura.cylinder.timeframe_1_start": "Beginn des ersten Warmwasser-Zeitfensters.",
-    "neura.cylinder.timeframe_1_stop": "Ende des ersten Warmwasser-Zeitfensters.",
+    "neura.cylinder.timeframe_1_start": "Beginn des ersten Warmwasser-Zeitfensters (Uhrzeit).",
+    "neura.cylinder.timeframe_1_stop": "Ende des ersten Warmwasser-Zeitfensters (Uhrzeit).",
     "neura.cylinder.timeframe_1_temp": "Solltemperatur im ersten Zeitfenster.",
-    "neura.cylinder.timeframe_2_start": "Beginn des zweiten Warmwasser-Zeitfensters.",
-    "neura.cylinder.timeframe_2_stop": "Ende des zweiten Warmwasser-Zeitfensters.",
+    "neura.cylinder.timeframe_2_start": "Beginn des zweiten Warmwasser-Zeitfensters (Uhrzeit).",
+    "neura.cylinder.timeframe_2_stop": "Ende des zweiten Warmwasser-Zeitfensters (Uhrzeit).",
     "neura.cylinder.timeframe_2_temp": "Solltemperatur im zweiten Zeitfenster.",
     "neura.cylinder.legio_enable": "Periodische Überhöhung gegen Legionellen.",
     "neura.cylinder.legio_daily": "Legionellenprogramm täglich statt wöchentlich (Donnerstag).",
-    "neura.cylinder.timeframe_legio_start": "Startzeit der Legionellenladung.",
-    "neura.cylinder.timeframe_legio_stop": "Ende der Legionellenladung.",
+    "neura.cylinder.timeframe_legio_start": "Startzeit der Legionellenladung (Uhrzeit).",
+    "neura.cylinder.timeframe_legio_stop": "Ende der Legionellenladung (Uhrzeit).",
     "neura.cylinder.timeframe_legio_temp": "Zieltemperatur der Legionellenladung.",
     "neura.cylinder.temporary_load": "Einmalige Zusatzladung jetzt.",
     "neura.cylinder.temporary_temperature": "Soll für die Einmalladung.",
@@ -473,6 +482,9 @@ HELPS = {
     "neura.system.cp_postrun": "Umwälzpumpe nachlaufen lassen.",
     "neura.system.cp_postruntime": "Nachlaufzeit der Umwälzpumpe.",
     "neura.screed.enable": "Estrichprogramm der Flächenheizung.",
+    "neura.screed.timeframe_start": "Beginn des Estrich-Zeitfensters (Uhrzeit). Der Regler speichert Minuten seit Mitternacht.",
+    "neura.screed.timeframe_stop": "Ende des Estrich-Zeitfensters (Uhrzeit).",
+    "neura.screed.timeframe_temp": "Solltemperatur im Estrich-Zeitfenster.",
     "neura.screed.enable_drying": "Ausheizprogramm starten bzw. aktiv halten.",
     "neura.holiday.active": "Urlaubsabsenkung ein- oder ausschalten.",
     "neura.holiday.tempshift": "Absenkung der Heizkurve während des Urlaubs in Kelvin.",
@@ -562,13 +574,112 @@ def field_kind(value: Any) -> str:
     return "text"
 
 
-def is_writable(key: str) -> bool:
-    if "ophours" in key.lower():
+def _as_number(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        text = value.strip().replace(",", ".")
+        if not text:
+            return None
+        try:
+            return float(text)
+        except ValueError:
+            return None
+    return None
+
+
+def is_time_of_day_key(key: str) -> bool:
+    """Zeitfenster-Start/Ende: Regler speichert Minuten seit Mitternacht."""
+    low = (key or "").lower()
+    if "timeframe" not in low:
+        return False
+    base = _numbered_base(low)
+    return base.endswith(("_start", "_stop", "_end"))
+
+
+def is_ophours_counter(key: str) -> bool:
+    if not key or key in READONLY_KEYS:
+        return False
+    if key.startswith("neura.ophours."):
         return True
+    base = _numbered_base(key)
+    return base in ("neura.mixer.ophours", "neura.solar.ophours")
+
+
+def format_time_of_day(value: Any) -> str:
+    minutes = _as_number(value)
+    if minutes is None:
+        text = str(value or "").strip()
+        return text
+    total = int(round(minutes)) % (24 * 60)
+    if total < 0:
+        total += 24 * 60
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def parse_time_of_day(value: Any) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return int(round(float(value))) % (24 * 60)
+    text = str(value).strip()
+    if not text:
+        return None
+    if ":" in text:
+        parts = text.split(":")
+        if len(parts) != 2:
+            return None
+        try:
+            hours = int(parts[0])
+            mins = int(parts[1])
+        except ValueError:
+            return None
+        if not (0 <= hours < 24 and 0 <= mins < 60):
+            return None
+        return hours * 60 + mins
+    number = _as_number(text)
+    if number is None:
+        return None
+    return int(round(number)) % (24 * 60)
+
+
+def hours_from_minutes(value: Any) -> float | None:
+    minutes = _as_number(value)
+    if minutes is None:
+        return None
+    return round(minutes / 60.0, 2)
+
+
+def minutes_from_hours(value: Any) -> int | None:
+    hours = _as_number(value)
+    if hours is None:
+        return None
+    return max(0, int(round(hours * 60.0)))
+
+
+def encode_config_value(key: str, value: Any) -> Any:
+    """UI → Regler: Betriebsstunden (h→min), Zeitfenster (HH:MM→min)."""
+    if is_time_of_day_key(key):
+        parsed = parse_time_of_day(value)
+        if parsed is not None:
+            return parsed
+        return value
+    if is_ophours_counter(key):
+        minutes = minutes_from_hours(value)
+        if minutes is not None:
+            return minutes
+    return value
+
+
+def is_writable(key: str) -> bool:
     if key in WRITABLE_RUNTIME_KEYS:
         return True
     if key in READONLY_KEYS:
         return False
+    if is_ophours_counter(key):
+        return True
     return not key.startswith(READONLY_PREFIXES)
 
 
@@ -581,8 +692,8 @@ def _matches(key: str, selector: str) -> bool:
     return bool(extra) and extra.isdigit()
 
 
-def _field(key: str, value: Any) -> dict[str, Any]:
-    return {
+def _field(key: str, value: Any, *, ophours_as_hours: bool = False) -> dict[str, Any]:
+    field = {
         "key": key,
         "label": label_for(key),
         "help": help_for(key),
@@ -590,6 +701,20 @@ def _field(key: str, value: Any) -> dict[str, Any]:
         "kind": field_kind(value),
         "writable": is_writable(key),
     }
+    if is_time_of_day_key(key):
+        field["kind"] = "time"
+        field["value"] = format_time_of_day(value)
+        return field
+    if is_ophours_counter(key):
+        field["unit"] = "h"
+        field["kind"] = "number"
+        if ophours_as_hours:
+            field["value"] = value
+        else:
+            hours = hours_from_minutes(value)
+            field["value"] = hours if hours is not None else value
+        return field
+    return field
 
 
 def build_menus(config: dict, ophours_hours: dict[str, float] | None = None) -> list[dict[str, Any]]:
@@ -600,10 +725,10 @@ def build_menus(config: dict, ophours_hours: dict[str, float] | None = None) -> 
         fields = []
         for key in sorted(config):
             if any(_matches(key, selector) for selector in selectors):
-                value = config[key]
                 if ophours_hours and key in ophours_hours:
-                    value = ophours_hours[key]
-                fields.append(_field(key, value))
+                    fields.append(_field(key, ophours_hours[key], ophours_as_hours=True))
+                else:
+                    fields.append(_field(key, config[key]))
                 used.add(key)
         if ident in ("heatcurve", "cylinder", "holiday", "manual", "stats") or fields:
             menus.append({"id": ident, "title": title, "fields": fields})
@@ -613,10 +738,10 @@ def build_menus(config: dict, ophours_hours: dict[str, float] | None = None) -> 
             continue
         if key.startswith(READONLY_PREFIXES):
             continue
-        value = config[key]
         if ophours_hours and key in ophours_hours:
-            value = ophours_hours[key]
-        leftover.append(_field(key, value))
+            leftover.append(_field(key, ophours_hours[key], ophours_as_hours=True))
+        else:
+            leftover.append(_field(key, config[key]))
     if leftover:
         menus.append({"id": "other", "title": "Weitere Werte", "fields": leftover})
     return menus

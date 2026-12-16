@@ -35,9 +35,9 @@ except ImportError:  # cryptography before the CFB move
     from cryptography.hazmat.primitives.ciphers.modes import CFB
 
 try:
-    from .menus import build_menus
+    from .menus import build_menus, encode_config_value, is_ophours_counter, is_time_of_day_key
 except ImportError:
-    from menus import build_menus
+    from menus import build_menus, encode_config_value, is_ophours_counter, is_time_of_day_key
 
 HASH_ROUNDS = 512
 # Apache XML-RPC ClientFactory uses the Java interface name as prefix.
@@ -517,24 +517,30 @@ class NeuraClient:
         self.rpc(f"{RPC_CONFIG}.setIntegerValue", key, int(value))
 
     def set_value(self, key: str, value: Any) -> None:
+        """Write a configuration key.
+
+        Betriebsstunden: UI liefert Stunden, Regler speichert Minuten.
+        Zeitfenster: UI liefert HH:MM oder Minuten; Regler speichert
+        Minuten seit Mitternacht als String (wie prefs.xml).
+        """
         if isinstance(value, bool):
             self.rpc(f"{RPC_CONFIG}.setBooleanValue", key, value)
             return
+        value = encode_config_value(key, value)
+        if is_time_of_day_key(key):
+            # Nie setDouble/setInteger: Typwechsel bricht Start/Stop-Vergleiche.
+            self.rpc(f"{RPC_CONFIG}.setStringValue", key, str(int(value)))
+            return
+        if is_ophours_counter(key):
+            self.set_integer_value(key, int(value))
+            return
         number = _number(value)
         if number is not None and not isinstance(value, str):
-            if "ophours" in key.lower():
-                self.set_integer_value(key, int(round(float(number))))
-                return
             try:
                 self.rpc(f"{RPC_CONFIG}.setDoubleValue", key, float(number))
                 return
             except NeuraError:
-                if float(number).is_integer():
-                    try:
-                        self.set_integer_value(key, int(number))
-                        return
-                    except NeuraError:
-                        pass
+                pass
         self.rpc(f"{RPC_CONFIG}.setStringValue", key, str(value))
 
     def set_heating_target(self, temperature: float) -> str:
