@@ -180,6 +180,7 @@
     .temp { font-size: 48px; font-weight: 300; font-variant-numeric: tabular-nums; line-height: 1.1; }
     .temp span { font-size: 16px; color: var(--muted); }
     .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .unit { color: var(--muted); font-size: 14px; min-width: 1.2em; }
     .key { color: var(--muted); font-size: 12px; }
     .note { color: var(--muted); white-space: pre-wrap; margin: 0; font-size: 14px; }
     .warn { color: var(--warn); white-space: pre-wrap; margin: 8px 16px 0; }
@@ -752,8 +753,12 @@
         } else {
           const ophours = String(field.key || "").includes("ophours");
           const step = ophours ? 'step="0.1"' : (field.kind === "number" ? 'step="any"' : "");
+          let inputType = 'type="text"';
+          if (field.kind === "time") inputType = 'type="time"';
+          else if (field.kind === "number") inputType = `type="number" ${step}`;
           control = `<div class="row">
-            <input data-key="${escapeHtml(field.key)}" data-kind="${escapeHtml(field.kind)}" ${field.kind === "number" ? `type="number" ${step}` : 'type="text"'} value="${escapeHtml(field.value ?? "")}" ${disabled ? "disabled" : ""}>
+            <input data-key="${escapeHtml(field.key)}" data-kind="${escapeHtml(field.kind)}" ${inputType} value="${escapeHtml(field.value ?? "")}" ${disabled ? "disabled" : ""}>
+            ${field.unit ? `<span class="unit">${escapeHtml(field.unit)}</span>` : ""}
             <button type="button" class="secondary" data-action="save" data-key="${escapeHtml(field.key)}" ${disabled ? "disabled" : ""}>Setzen</button>
           </div>`;
         }
@@ -877,6 +882,7 @@
           const input = settingsEl.querySelector(`input[data-key="${CSS.escape(key)}"]`);
           let value = input.value;
           if (input.dataset.kind === "number" && value !== "") value = Number(value);
+          // kind=time: HH:MM als String lassen – Server rechnet Minuten seit Mitternacht
           await saveConfig(key, value);
         }
       } catch (error) {
